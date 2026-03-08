@@ -8,6 +8,11 @@
 #include <QMessageBox>
 #include <QHeaderView>
 #include <QTreeWidgetItemIterator>
+#include <QProcess>
+#include <QDesktopServices>
+#include <QUrl>
+#include <QDir>
+#include <QFileInfo>
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent) {
@@ -32,7 +37,13 @@ MainWindow::MainWindow(QWidget* parent)
     connect(m_detector.get(), &DuplicateDetector::detectionCompleted, 
             this, &MainWindow::onDetectionCompleted);
     
-    updateStatusBar("Ready");
+    // Find VLC player
+    m_vlcPath = findVLCPath();
+    if (!m_vlcPath.isEmpty()) {
+        updateStatusBar("Ready - VLC found at: " + m_vlcPath);
+    } else {
+        updateStatusBar("Ready - VLC not found, will use default applications");
+    }
 }
 
 MainWindow::~MainWindow() {
@@ -66,7 +77,13 @@ void MainWindow::setupUI() {
     m_mergeBtn->setEnabled(false);
     connect(m_mergeBtn, &QPushButton::clicked, this, &MainWindow::onMergeSelected);
     
+    m_openBtn = new QPushButton("Open/Play Selected", this);
+    m_openBtn->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+    m_openBtn->setEnabled(false);
+    connect(m_openBtn, &QPushButton::clicked, this, &MainWindow::onOpenSelected);
+    
     controlLayout->addWidget(m_selectFolderBtn);
+    controlLayout->addWidget(m_openBtn);
     controlLayout->addWidget(m_compareBtn);
     controlLayout->addWidget(m_deleteBtn);
     controlLayout->addWidget(m_mergeBtn);
@@ -89,6 +106,8 @@ void MainWindow::setupUI() {
     m_duplicatesTree->setSelectionMode(QAbstractItemView::ExtendedSelection);
     connect(m_duplicatesTree, &QTreeWidget::itemClicked, 
             this, &MainWindow::onTreeItemClicked);
+    connect(m_duplicatesTree, &QTreeWidget::itemDoubleClicked, 
+            this, &MainWindow::onTreeItemDoubleClicked);
     
     // Difference view
     m_differenceView = new QTextEdit(this);
@@ -136,6 +155,12 @@ void MainWindow::createMenuBar() {
     // Edit menu
     QMenu* editMenu = menuBar->addMenu("&Edit");
     
+    QAction* openAction = editMenu->addAction("&Open/Play Selected");
+    openAction->setShortcut(QKeySequence("Ctrl+P"));
+    connect(openAction, &QAction::triggered, this, &MainWindow::onOpenSelected);
+    
+    editMenu->addSeparator();
+    
     QAction* compareAction = editMenu->addAction("&Compare Selected");
     compareAction->setShortcut(QKeySequence("Ctrl+C"));
     connect(compareAction, &QAction::triggered, this, &MainWindow::onCompareSelected);
@@ -149,6 +174,10 @@ void MainWindow::createMenuBar() {
     
     QAction* aboutAction = helpMenu->addAction("&About");
     connect(aboutAction, &QAction::triggered, [this]() {
+        QString vlcStatus = m_vlcPath.isEmpty() ? 
+            "VLC: Not found (using default apps)" : 
+            "VLC: Found";
+        
         QMessageBox::about(this, "About MediaOrganizer",
             "MediaOrganizer v1.0\n\n"
             "A tool for finding and managing duplicate media files and documents.\n\n"
@@ -156,7 +185,10 @@ void MainWindow::createMenuBar() {
             "- Recursive folder scanning\n"
             "- Hash-based duplicate detection\n"
             "- Content comparison\n"
-            "- File merge and delete operations");
+            "- File merge and delete operations\n"
+            "- VLC media player integration\n"
+            "- Auto-open files with appropriate apps\n\n" +
+            vlcStatus);
     });
 }
 
@@ -167,6 +199,8 @@ void MainWindow::createToolBar() {
     toolBar->addAction(style()->standardIcon(QStyle::SP_DirIcon), 
                       "Select Folder", this, &MainWindow::onSelectFolder);
     toolBar->addSeparator();
+    toolBar->addAction(style()->standardIcon(QStyle::SP_MediaPlay), 
+                      "Open/Play", this, &MainWindow::onOpenSelected);
     toolBar->addAction(style()->standardIcon(QStyle::SP_FileDialogDetailedView), 
                       "Compare", this, &MainWindow::onCompareSelected);
     toolBar->addAction(style()->standardIcon(QStyle::SP_TrashIcon), 
@@ -276,6 +310,7 @@ void MainWindow::onTreeItemClicked(QTreeWidgetItem* item, int column) {
     m_compareBtn->setEnabled(selectedItems.size() == 2);
     m_deleteBtn->setEnabled(!selectedItems.isEmpty());
     m_mergeBtn->setEnabled(selectedItems.size() >= 2);
+    m_openBtn->setEnabled(!selectedItems.isEmpty());
     
     // If clicking on a file item, show its info
     if (item->parent() != nullptr) {
@@ -444,6 +479,150 @@ void MainWindow::onMergeSelected() {
                 QString("Failed to merge files: %1").arg(m_fileManager->getLastError()));
         }
     }
+}
+
+void MainWindow::onTreeItemDoubleClicked(QTreeWidgetItem* item, int column) {
+    Q_UNUSED(column);
+    
+    // Only open file items, not group items
+    if (item->parent() != nullptr) {
+        QString filePath = item->data(0, Qt::UserRole).toString();
+        if (!filePath.isEmpty()) {
+            openFile(filePath);
+        }
+    }
+}
+
+void MainWindow::onOpenSelected() {
+    QList<QTreeWidgetItem*> selectedItems = m_duplicatesTree->selectedItems();
+    
+    if (selectedItems.isEmpty()) {
+        return;
+    }
+    
+    // Open the first selected file
+    for (QTreeWidgetItem* item : selectedItems) {
+        if (item->parent() != nullptr) {
+            QString filePath = item->data(0, Qt::UserRole).toString();
+            if (!filePath.isEmpty()) {
+                openFile(filePath);
+                break; // Only open first file
+            }
+        }
+    }
+}
+
+void MainWindow::openFile(const QString& filePath) {
+    if (!QFileInfo::exists(filePath)) {
+        QMessageBox::warning(this, "File Not Found", 
+            "The selected file no longer exists:\n" + filePath);
+        return;
+    }
+    
+    QFileInfo fileInfo(filePath);
+    QString ext = fileInfo.suffix().toLower();
+    
+    // Video and audio files - use VLC if available
+    QStringList videoAudioExts = {
+        "mp4", "avi", "mkv", "mov", "wmv", "flv", "webm", "m4v", "mpg", "mpeg",
+        "mp3", "wav", "flac", "aac", "ogg", "wma", "m4a"
+    };
+    
+    if (videoAudioExts.contains(ext)) {
+        if (!m_vlcPath.isEmpty()) {
+            openWithVLC(filePath);
+            updateStatusBar("Opening in VLC: " + fileInfo.fileName());
+        } else {
+            openWithDefaultApp(filePath);
+            updateStatusBar("Opening with default app: " + fileInfo.fileName());
+        }
+    }
+    // Images - use default photo viewer
+    else if (fileInfo.suffix().toLower().contains(QRegExp("^(jpg|jpeg|png|gif|bmp|tiff|tif|webp|svg|ico|raw|cr2|nef|arw|dng)$"))) {
+        openWithDefaultApp(filePath);
+        updateStatusBar("Opening image: " + fileInfo.fileName());
+    }
+    // Documents - use default app
+    else {
+        openWithDefaultApp(filePath);
+        updateStatusBar("Opening document: " + fileInfo.fileName());
+    }
+}
+
+void MainWindow::openWithVLC(const QString& filePath) {
+    QStringList arguments;
+    arguments << filePath;
+    
+    if (!QProcess::startDetached(m_vlcPath, arguments)) {
+        QMessageBox::warning(this, "Error", 
+            "Failed to launch VLC. Using default application instead.");
+        openWithDefaultApp(filePath);
+    }
+}
+
+void MainWindow::openWithDefaultApp(const QString& filePath) {
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(filePath))) {
+        QMessageBox::warning(this, "Error", 
+            "Failed to open file with default application:\n" + filePath);
+    }
+}
+
+QString MainWindow::findVLCPath() {
+    // Common VLC installation paths on Windows
+    QStringList vlcPaths = {
+        "C:/Program Files/VideoLAN/VLC/vlc.exe",
+        "C:/Program Files (x86)/VideoLAN/VLC/vlc.exe",
+        QDir::homePath() + "/AppData/Local/Programs/VLC/vlc.exe"
+    };
+    
+    for (const QString& path : vlcPaths) {
+        if (QFileInfo::exists(path)) {
+            return path;
+        }
+    }
+    
+    // Try to find in PATH
+    QString vlcInPath = "vlc.exe";
+    QProcess process;
+    process.start("where", QStringList() << vlcInPath);
+    process.waitForFinished();
+    QString output = process.readAllStandardOutput().trimmed();
+    
+    if (!output.isEmpty()) {
+        return output.split('\n').first();
+    }
+    
+    return QString(); // VLC not found
+}
+
+QString MainWindow::getFileTypeDescription(const QString& filePath) {
+    QFileInfo fileInfo(filePath);
+    QString ext = fileInfo.suffix().toLower();
+    
+    // Video formats
+    if (QStringList{"mp4", "avi", "mkv", "mov", "wmv", "flv", "webm", "m4v", "mpg", "mpeg"}.contains(ext)) {
+        return "Video";
+    }
+    // Audio formats
+    if (QStringList{"mp3", "wav", "flac", "aac", "ogg", "wma", "m4a"}.contains(ext)) {
+        return "Audio";
+    }
+    // Image formats
+    if (QStringList{"jpg", "jpeg", "png", "gif", "bmp", "tiff", "tif", "webp", "svg", "ico", "raw", "cr2", "nef", "arw", "dng"}.contains(ext)) {
+        return "Image";
+    }
+    // Document formats
+    if (QStringList{"pdf", "doc", "docx", "txt", "rtf", "odt"}.contains(ext)) {
+        return "Document";
+    }
+    if (QStringList{"xls", "xlsx", "ods", "csv"}.contains(ext)) {
+        return "Spreadsheet";
+    }
+    if (QStringList{"ppt", "pptx", "odp"}.contains(ext)) {
+        return "Presentation";
+    }
+    
+    return "File";
 }
 
 void MainWindow::updateStatusBar(const QString& message) {
