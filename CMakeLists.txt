@@ -7,8 +7,8 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-# Find Qt6 components
-find_package(Qt6 COMPONENTS Core Widgets REQUIRED)
+# Find Qt5 components
+find_package(Qt5 COMPONENTS Core Widgets REQUIRED)
 
 # Include directories
 include_directories(
@@ -40,7 +40,7 @@ set(HEADERS
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
 
 # Link Qt libraries
-target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets)
+target_link_libraries(${PROJECT_NAME} PRIVATE Qt5::Core Qt5::Widgets)
 
 # Set output directories
 set_target_properties(${PROJECT_NAME} PROPERTIES

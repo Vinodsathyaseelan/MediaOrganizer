@@ -2,6 +2,7 @@
 #include <QFile>
 #include <QTextStream>
 #include <QFileInfo>
+#include <QDateTime>
 
 ContentComparator::ContentComparator(QObject* parent)
     : QObject(parent) {
