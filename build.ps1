@@ -67,4 +67,10 @@ Set-Location ..
 Write-Host ""
 Write-Host "Build completed successfully!" -ForegroundColor Green
 Write-Host ""
+
+# Auto-deploy DLLs
+Write-Host "Deploying application..." -ForegroundColor Cyan
+& ".\deploy.ps1"
+
+Write-Host ""
 Write-Host "Executable location: build\bin\MediaOrganizer.exe" -ForegroundColor Cyan
