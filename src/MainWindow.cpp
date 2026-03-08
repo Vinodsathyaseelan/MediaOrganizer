@@ -551,8 +551,16 @@ void MainWindow::openFile(const QString& filePath) {
 
 void MainWindow::openWithVLC(const QString& filePath) {
     QStringList arguments;
-    arguments << filePath;
     
+    // Use native file path and ensure proper handling
+    QString nativePath = QDir::toNativeSeparators(filePath);
+    
+    // VLC command line options for immediate playback
+    arguments << "--started-from-file";  // Indicates file was passed from external app
+    arguments << "--no-playlist-autostart";  // Don't autostart playlist
+    arguments << nativePath;  // The file to play
+    
+    // Start VLC detached with the file
     if (!QProcess::startDetached(m_vlcPath, arguments)) {
         QMessageBox::warning(this, "Error", 
             "Failed to launch VLC. Using default application instead.");
