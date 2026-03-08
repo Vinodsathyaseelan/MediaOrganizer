@@ -38,6 +38,12 @@ The application features:
 
 ## Building from Source
 
+### Important Note
+After building, the application requires Qt runtime DLLs to run. The Windows build script automatically deploys these. If you build manually, run:
+```powershell
+.\deploy.ps1
+```
+
 ### Windows (Visual Studio)
 
 1. **Install Qt6**:
@@ -63,8 +69,13 @@ The application features:
    ```
 
 ### Windows (MinGW)
+**Quick Build** (Recommended):
+```powershell
+.\build.ps1
+```
+This will automatically build the project and deploy all required DLLs.
 
-1. **Install Qt6 with MinGW**:
+**Manual Build**:1. **Install Qt6 with MinGW**:
    - Download Qt6 with MinGW from [qt.io](https://www.qt.io/download)
 
 2. **Build the project**:
